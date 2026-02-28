@@ -1,0 +1,15 @@
+# Virtual environment
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Audio files
+*.wav
+*.mp3
+
+# IDE
+.vscode/
+.idea/
