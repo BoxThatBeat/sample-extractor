@@ -13,7 +13,7 @@ Interactive console app for extracting drum samples from a WAV recording. Naviga
   Source: 44100 Hz  |  Output: 48000 Hz  |  Saved: 3 samples
   Step: 10ms  |  Shift Step: 100ms
 
-  Space=Play  s=Save  q=Quit
+  Space=Play  s=Save  g=Go to  q=Quit
   <-/h ->/l=Move  ^/k v/j=Resize  Hold Shift=Large Step
 ```
 
@@ -88,18 +88,20 @@ Both arrow keys and vim-style keys are supported:
 | Grow sample length (large) | `Shift+Up` | `K` |
 | Shrink sample length (large) | `Shift+Down` | `J` |
 | Save sample | `s` | `s` |
+| Jump to time | `g` | `g` |
 | Quit | `q` | `q` |
 
 ## Workflow
 
 1. Run the tool with your WAV file
-2. Use arrow keys or `h`/`l` to move the sample window to a drum hit
-3. Use `Up`/`Down` or `k`/`j` to adjust the sample length
-4. Press `Space` to preview the sound
-5. Hold `Shift` for larger jumps when navigating or resizing
-6. Press `s` to save - you'll be prompted for a name
-7. Repeat for each sample you want to extract
-8. Press `q` to quit
+2. Press `g` to jump to a specific time (in seconds) in the recording
+3. Use arrow keys or `h`/`l` to fine-tune the sample window position
+4. Use `Up`/`Down` or `k`/`j` to adjust the sample length
+5. Press `Space` to preview the sound
+6. Hold `Shift` for larger jumps when navigating or resizing
+7. Press `s` to save - you'll be prompted for a name
+8. Repeat for each sample you want to extract
+9. Press `q` to quit
 
 ## How It Works
 

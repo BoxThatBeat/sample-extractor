@@ -141,7 +141,7 @@ def render_screen(term: Terminal, state: AppState) -> None:
     )
 
     # --- Controls ---
-    controls1 = "Space=Play  s=Save  q=Quit"
+    controls1 = "Space=Play  s=Save  g=Go to  q=Quit"
     controls2 = (
         "\u2190/h \u2192/l=Move  \u2191/k \u2193/j=Resize  Hold Shift=Large Step"
     )
@@ -188,4 +188,14 @@ def render_save_cancel(term: Terminal, row: int) -> None:
     """Render save cancellation message."""
     msg = "  Save cancelled."
     line = term.move_yx(row, 0) + term.yellow(msg) + term.clear_eol
+    print(line, end="", flush=True)
+
+
+def render_goto_prompt(term: Terminal, current_input: str, row: int,
+                       total_duration: float) -> None:
+    """Render the go-to time prompt input line."""
+    prompt = (
+        f"  Go to (0-{total_duration:.1f}s): {current_input}\u2588"
+    )
+    line = term.move_yx(row, 0) + term.bold_white(prompt) + term.clear_eol
     print(line, end="", flush=True)

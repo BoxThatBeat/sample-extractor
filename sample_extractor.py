@@ -23,7 +23,12 @@ from audio import (
     save_sample_48k,
     stop_playback,
 )
-from display import render_save_cancel, render_save_prompt, render_screen
+from display import (
+    render_goto_prompt,
+    render_save_cancel,
+    render_save_prompt,
+    render_screen,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -127,6 +132,58 @@ def handle_save(term: Terminal, state) -> None:
         state.status_message = f"Save failed: {e}"
 
 
+def handle_goto(term: Terminal, state) -> None:
+    """Handle the go-to flow: prompt for a time in seconds, jump there."""
+    stop_playback()
+
+    prompt_row = 11
+    time_input = ""
+    render_goto_prompt(term, time_input, prompt_row, state.total_duration)
+
+    while True:
+        key = term.inkey(timeout=None)
+
+        if key.name == "KEY_ESCAPE":
+            state.status_message = "Jump cancelled."
+            return
+
+        if key.name == "KEY_ENTER" or key == "\n" or key == "\r":
+            break
+
+        if key.name == "KEY_BACKSPACE" or key == "\x7f" or key.name == "KEY_DELETE":
+            if time_input:
+                time_input = time_input[:-1]
+        elif key.is_sequence:
+            continue
+        else:
+            char = str(key)
+            # Only allow digits and decimal point
+            if char and (char.isdigit() or char == "."):
+                time_input += char
+
+        render_goto_prompt(term, time_input, prompt_row, state.total_duration)
+
+    # Parse and validate
+    time_str = time_input.strip()
+    if not time_str:
+        state.status_message = "Jump cancelled (empty input)."
+        return
+
+    try:
+        target_seconds = float(time_str)
+    except ValueError:
+        state.status_message = f"Invalid time: {time_str}"
+        return
+
+    # Clamp to valid range
+    target_seconds = max(0.0, min(target_seconds, state.total_duration))
+    target_frame = int(target_seconds * state.sample_rate)
+    target_frame = min(target_frame, state.total_frames - 1)
+
+    state.window_start = target_frame
+    state.status_message = f"Jumped to {target_seconds:.3f}s"
+
+
 def handle_key(key, term: Terminal, state) -> bool:
     """
     Process a keypress and update state.
@@ -153,6 +210,11 @@ def handle_key(key, term: Terminal, state) -> bool:
     # --- Save ---
     if key_char == "s":
         handle_save(term, state)
+        return True
+
+    # --- Go to time ---
+    if key_char == "g":
+        handle_goto(term, state)
         return True
 
     # --- Navigation: Move window ---
