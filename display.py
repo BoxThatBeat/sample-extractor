@@ -33,15 +33,16 @@ def render_waveform(
     window_start: int,
     window_length: int,
     total_frames: int,
-) -> tuple[str, str]:
+    hits: np.ndarray | None = None,
+) -> tuple[str, str, str]:
     """
-    Render an ASCII waveform overview and a marker line showing the sample window.
+    Render an ASCII waveform overview, a marker line, and a hit tick line.
 
     Returns:
-        (waveform_string, marker_string)
+        (waveform_string, marker_string, hits_string)
     """
     if width <= 0 or total_frames <= 0:
-        return ("", "")
+        return ("", "", "")
 
     # Mix to mono for display if stereo
     if data.ndim > 1:
@@ -72,6 +73,15 @@ def render_waveform(
 
     waveform = "".join(waveform_chars).ljust(width)
 
+    # Hit tick marks line: show ^ at each detected hit position
+    hit_chars = [" "] * num_cols
+    if hits is not None and len(hits) > 0:
+        for hit_frame in hits:
+            col = int(hit_frame / total_frames * num_cols)
+            if 0 <= col < num_cols:
+                hit_chars[col] = "^"
+    hits_line = "".join(hit_chars)
+
     # Marker line: show [====] under the sample window
     start_col = int(window_start / total_frames * num_cols) if total_frames > 0 else 0
     end_col = (
@@ -92,7 +102,7 @@ def render_waveform(
     marker = " " * start_col + marker_segment
     marker = marker[:width].ljust(width)
 
-    return waveform, marker
+    return waveform, marker, hits_line
 
 
 def render_screen(term: Terminal, state: AppState) -> None:
@@ -112,12 +122,13 @@ def render_screen(term: Terminal, state: AppState) -> None:
 
     # --- Waveform ---
     waveform_width = width - 4  # 2 chars padding each side
-    waveform, marker = render_waveform(
+    waveform, marker, hits_line = render_waveform(
         state.data,
         waveform_width,
         state.window_start,
         state.window_length,
         state.total_frames,
+        hits=state.hits,
     )
 
     # --- Status ---
@@ -136,12 +147,14 @@ def render_screen(term: Terminal, state: AppState) -> None:
 
     step_small_ms = state.small_step / state.sample_rate * 1000
     step_large_ms = state.large_step / state.sample_rate * 1000
+    hits_count = len(state.hits) if state.hits is not None else 0
     status_line3 = (
-        f"Step: {step_small_ms:.0f}ms  |  Shift Step: {step_large_ms:.0f}ms"
+        f"Step: {step_small_ms:.0f}ms  |  Shift Step: {step_large_ms:.0f}ms  |  "
+        f"Hits: {hits_count} detected"
     )
 
     # --- Controls ---
-    controls1 = "Space=Play  s=Save  g=Go to  q=Quit"
+    controls1 = "Space=Play  s=Save  g=Go to  n/b=Next/Prev Hit  q=Quit"
     controls2 = (
         "\u2190/h \u2192/l=Move  \u2191/k \u2193/j=Resize  Hold Shift=Large Step"
     )
@@ -154,6 +167,7 @@ def render_screen(term: Terminal, state: AppState) -> None:
     lines.append("")
     lines.append(f"  {waveform}")
     lines.append(f"  {term.cyan(marker)}")
+    lines.append(f"  {term.dim}{hits_line}{term.normal}")
     lines.append("")
     lines.append(f"  {term.yellow(status_line1)}")
     lines.append(f"  {status_line2}")

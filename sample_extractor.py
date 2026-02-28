@@ -15,7 +15,10 @@ from blessed import Terminal
 from audio import (
     check_ffmpeg,
     create_state,
+    detect_hits,
     get_sample,
+    jump_to_next_hit,
+    jump_to_prev_hit,
     move_window,
     play_sample,
     resize_window,
@@ -56,6 +59,13 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=100.0,
         help="Large step size in milliseconds for Shift+key (default: 100)",
+    )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=8.0,
+        help="Hit detection threshold as a multiple of median onset strength. "
+        "Higher = fewer hits detected, lower = more sensitive (default: 8.0)",
     )
     return parser.parse_args()
 
@@ -217,6 +227,14 @@ def handle_key(key, term: Terminal, state) -> bool:
         handle_goto(term, state)
         return True
 
+    # --- Next/Previous hit ---
+    if key_char == "n":
+        state.status_message = jump_to_next_hit(state)
+        return True
+    if key_char == "b":
+        state.status_message = jump_to_prev_hit(state)
+        return True
+
     # --- Navigation: Move window ---
     # Right / l = forward, Left / h = backward
     # Shift variants = large step
@@ -305,6 +323,13 @@ def main() -> None:
         f"{'stereo' if state.channels == 2 else 'mono'}, "
         f"{state.total_duration:.1f}s"
     )
+
+    # Detect drum hits
+    print("Detecting drum hits...")
+    state.hits = detect_hits(
+        state.data, state.sample_rate, threshold_factor=args.threshold
+    )
+    print(f"Detected {len(state.hits)} drum hits (threshold: {args.threshold}x)")
 
     term = Terminal()
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
+from scipy.signal import find_peaks
 
 TARGET_SAMPLE_RATE = 48000
 
@@ -20,6 +21,17 @@ SUBTYPE_TO_CODEC = {
     "FLOAT": "pcm_f32le",
     "DOUBLE": "pcm_f64le",
 }
+
+# Subtypes that soundfile can write into a WAV container.
+# Anything not in this set (e.g. MPEG_LAYER_III) gets remapped to a default.
+WRITABLE_SUBTYPES = set(SUBTYPE_TO_CODEC.keys())
+
+
+def _writable_subtype(subtype: str) -> str:
+    """Return a WAV-writable subtype, falling back to PCM_16 for unsupported encodings."""
+    if subtype in WRITABLE_SUBTYPES:
+        return subtype
+    return "PCM_16"
 
 
 @dataclass
@@ -41,6 +53,9 @@ class AppState:
     # Step sizes (in frames)
     small_step: int = 0
     large_step: int = 0
+
+    # Detected drum hits (sorted array of frame indices)
+    hits: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
 
     # Saved sample counter
     sample_count: int = 0
@@ -130,6 +145,80 @@ def create_state(
     )
 
 
+def detect_hits(
+    data: np.ndarray,
+    sr: int,
+    frame_ms: float = 10.0,
+    threshold_factor: float = 3.0,
+    min_gap_ms: float = 50.0,
+) -> np.ndarray:
+    """
+    Detect drum hit positions using energy-based onset detection.
+
+    Computes a short-time RMS energy envelope, takes its first-order
+    difference (onset strength), and finds peaks above a threshold.
+
+    Args:
+        data: Audio data as numpy array.
+        sr: Sample rate in Hz.
+        frame_ms: Analysis frame size in milliseconds.
+        threshold_factor: Peak height threshold as a multiple of the
+            median onset strength. Higher = fewer hits detected.
+        min_gap_ms: Minimum gap between detected hits in milliseconds.
+
+    Returns:
+        Sorted numpy array of frame indices where hits were detected.
+    """
+    # Mix to mono if stereo
+    if data.ndim > 1:
+        mono = np.mean(data, axis=1)
+    else:
+        mono = data
+
+    frame_size = int(frame_ms * sr / 1000)
+    hop_size = frame_size // 2
+
+    if frame_size <= 0 or hop_size <= 0 or len(mono) < frame_size:
+        return np.array([], dtype=int)
+
+    # Compute RMS energy per frame
+    n_frames = (len(mono) - frame_size) // hop_size + 1
+    energy = np.zeros(n_frames)
+    for i in range(n_frames):
+        start = i * hop_size
+        frame = mono[start : start + frame_size]
+        energy[i] = np.sqrt(np.mean(frame**2))
+
+    # Onset strength: half-wave rectified first-order difference
+    # This detects sudden increases in energy (attacks), not sustained loudness
+    onset_strength = np.diff(energy, prepend=0)
+    onset_strength = np.maximum(0, onset_strength)
+
+    if np.max(onset_strength) == 0:
+        return np.array([], dtype=int)
+
+    # Peak detection
+    min_distance = max(1, int(min_gap_ms * sr / 1000 / hop_size))
+
+    # Use median of nonzero onset values as baseline, since most frames
+    # have zero onset strength (silence or sustained energy).
+    nonzero = onset_strength[onset_strength > 0]
+    if len(nonzero) == 0:
+        return np.array([], dtype=int)
+    threshold = np.median(nonzero) * threshold_factor
+
+    # Only consider peaks above the threshold
+    peaks, _ = find_peaks(
+        onset_strength,
+        height=threshold,
+        distance=min_distance,
+    )
+
+    # Convert frame indices to sample indices
+    hit_frames = peaks * hop_size
+    return hit_frames
+
+
 def get_sample(state: AppState) -> np.ndarray:
     """
     Extract the current sample window from the audio data.
@@ -183,6 +272,8 @@ def save_sample_48k(
     If the source is already 48kHz, saves directly via soundfile.
     Otherwise, writes a temp file at native rate and resamples with ffmpeg.
     """
+    subtype = _writable_subtype(subtype)
+
     if sr == TARGET_SAMPLE_RATE:
         # No resampling needed
         sf.write(output_path, clip, sr, subtype=subtype)
@@ -268,3 +359,41 @@ def resize_window(state: AppState, frames: int) -> None:
     max_length = state.total_frames - state.window_start
     new_length = min(new_length, max_length)
     state.window_length = new_length
+
+
+def jump_to_next_hit(state: AppState) -> str:
+    """
+    Jump the window to the next detected hit after the current position.
+
+    Returns a status message string.
+    """
+    if len(state.hits) == 0:
+        return "No hits detected"
+
+    # Find first hit that is strictly after current position
+    idx = int(np.searchsorted(state.hits, state.window_start, side="right"))
+
+    if idx >= len(state.hits):
+        return "Last hit"
+
+    state.window_start = int(state.hits[idx])
+    return f"Hit {idx + 1}/{len(state.hits)} at {state.position_seconds:.3f}s"
+
+
+def jump_to_prev_hit(state: AppState) -> str:
+    """
+    Jump the window to the previous detected hit before the current position.
+
+    Returns a status message string.
+    """
+    if len(state.hits) == 0:
+        return "No hits detected"
+
+    # Find last hit that is strictly before current position
+    idx = int(np.searchsorted(state.hits, state.window_start, side="left")) - 1
+
+    if idx < 0:
+        return "First hit"
+
+    state.window_start = int(state.hits[idx])
+    return f"Hit {idx + 1}/{len(state.hits)} at {state.position_seconds:.3f}s"
